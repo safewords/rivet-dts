@@ -40,7 +40,7 @@ impl BitWriter {
     pub fn put_signed(&mut self, v: i32, n: u32) {
         debug_assert!((1..=32).contains(&n));
         debug_assert!(
-            n == 32 || ((v as i64) >= -(1i64 << (n - 1)) && (v as i64) < (1i64 << (n - 1))),
+            n == 32 || (i64::from(v) >= -(1i64 << (n - 1)) && i64::from(v) < (1i64 << (n - 1))),
             "{v} does not fit in {n} signed bits"
         );
         let mask = if n == 32 { u32::MAX } else { (1u32 << n) - 1 };

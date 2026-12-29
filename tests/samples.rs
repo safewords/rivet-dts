@@ -4,7 +4,7 @@
 //! code book); with the estimate fallback every packet must decode, to the
 //! layout and rate the stream declares, at plausible levels; and where a
 //! stream carries an extension, the extension must be consistent with the
-//! core it extends (XCh: the front channels untouched and the surrounds
+//! core it extends (`XCh`: the front channels untouched and the surrounds
 //! changed by exactly the −3 dB back-centre downmix; XBR: a small
 //! correction; X96: the core's spectrum below 24 kHz, plus content above).
 //!
@@ -16,6 +16,7 @@
 //! the SHA-256 below before use. Without the variable these tests say so
 //! and pass, unless `DTS_REQUIRE_SAMPLES` is set.
 
+use std::fmt::Write as _;
 use std::path::PathBuf;
 
 use dts::{AdpcmFallback, Decoder, Extensions, Frame};
@@ -32,6 +33,10 @@ struct Sample {
     skipped_xll: bool,
 }
 
+#[allow(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per extension, in the order of the fields"
+)]
 const fn ext(xch: bool, xxch: bool, x96: bool, xbr: bool, exss: bool) -> Extensions {
     Extensions {
         xch,
@@ -342,7 +347,7 @@ fn public_streams_decode_or_are_refused_only_for_adpcm() {
             "{:>28}: {} packets: {ok} decoded exactly, {adpcm} refused for ADPCM ({:.0} %)",
             s.file,
             results.len(),
-            100.0 * adpcm as f64 / results.len() as f64
+            100.0 * f64::from(adpcm) / results.len() as f64
         );
     }
 }
@@ -386,18 +391,21 @@ fn public_streams_decode_completely_with_the_estimate() {
                 s.file
             );
             let peak = x.iter().fold(0f32, |a, v| a.max(v.abs()));
-            let rms = (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
+            let rms =
+                (x.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>() / x.len() as f64).sqrt();
             assert!(peak <= 1.0, "{}: {spk:?} peaks at {peak}", s.file);
-            line += &format!(
+            write!(
+                line,
                 " {spk:?} {:.1}/{:.1}",
                 20.0 * rms.max(1e-12).log10(),
-                20.0 * (peak as f64).max(1e-12).log10()
-            );
+                20.0 * f64::from(peak).max(1e-12).log10()
+            )
+            .unwrap();
         }
         let total_rms = (pcm
             .iter()
             .flatten()
-            .map(|v| (*v as f64).powi(2))
+            .map(|v| f64::from(*v).powi(2))
             .sum::<f64>()
             / pcm.iter().map(Vec::len).sum::<usize>() as f64)
             .sqrt();
@@ -413,7 +421,7 @@ fn public_streams_decode_completely_with_the_estimate() {
     }
 }
 
-/// XCh: decoding the extension leaves FL, FR, FC and LFE exactly as the core
+/// `XCh`: decoding the extension leaves FL, FR, FC and LFE exactly as the core
 /// alone decodes them, and changes each surround by exactly −0.7071 × the
 /// back centre (the embedded downmix undone, 6.4.1).
 #[test]
@@ -448,10 +456,11 @@ fn xch_is_consistent_with_its_core() {
         let (mut err, mut sig, mut bc) = (0f64, 0f64, 0f64);
         for (fs, cs) in [(5, 4), (6, 5)] {
             for i in 0..n {
-                let want = core[cs][i] as f64 - std::f64::consts::FRAC_1_SQRT_2 * full[4][i] as f64;
-                err += (full[fs][i] as f64 - want).powi(2);
-                sig += (core[cs][i] as f64).powi(2);
-                bc += (full[4][i] as f64).powi(2);
+                let want = f64::from(core[cs][i])
+                    - std::f64::consts::FRAC_1_SQRT_2 * f64::from(full[4][i]);
+                err += (f64::from(full[fs][i]) - want).powi(2);
+                sig += f64::from(core[cs][i]).powi(2);
+                bc += f64::from(full[4][i]).powi(2);
             }
         }
         let rel = 10.0 * (err / sig.max(1e-30)).log10();
@@ -489,8 +498,8 @@ fn xbr_is_a_small_correction() {
         let (mut d, mut sig) = (0f64, 0f64);
         for (a, b) in with.iter().zip(&without) {
             for (x, y) in a.iter().zip(b) {
-                d += (*x as f64 - *y as f64).powi(2);
-                sig += (*y as f64).powi(2);
+                d += (f64::from(*x) - f64::from(*y)).powi(2);
+                sig += f64::from(*y).powi(2);
             }
         }
         let rel = 10.0 * (d / sig.max(1e-30)).log10();
@@ -546,7 +555,7 @@ fn x96_keeps_the_core_band() {
                         } else {
                             (PI * d).sin() / (PI * d)
                         };
-                        y48[m as usize] as f64 * sinc * (0.5 + 0.5 * (PI * d / 65.0).cos())
+                        f64::from(y48[m as usize]) * sinc * (0.5 + 0.5 * (PI * d / 65.0).cos())
                     })
                     .sum::<f64>()
             };
@@ -554,7 +563,7 @@ fn x96_keeps_the_core_band() {
             let end = y96.len().min(2 * y48.len()) - 4096;
             for (j, v) in y96.iter().enumerate().take(end).skip(4096) {
                 let want = interp((j as f64 - 0.5) / 2.0);
-                err += (*v as f64 - want).powi(2);
+                err += (f64::from(*v) - want).powi(2);
                 sig += want * want;
             }
             let snr = 10.0 * (sig / err.max(1e-30)).log10();
@@ -572,7 +581,10 @@ fn x96_keeps_the_core_band() {
 }
 
 fn hex(b: &[u8]) -> String {
-    b.iter().map(|v| format!("{v:02x}")).collect()
+    b.iter().fold(String::new(), |mut s, v| {
+        write!(s, "{v:02x}").unwrap();
+        s
+    })
 }
 
 /// SHA-256 (FIPS 180-4), for checking the downloaded streams.
@@ -672,7 +684,7 @@ fn sha256_known_answers() {
 #[test]
 fn manifest_lists_every_file_once() {
     let mut files: Vec<&str> = SAMPLES.iter().map(|(_, s)| s.file).collect();
-    files.sort();
+    files.sort_unstable();
     files.dedup();
     assert_eq!(files.len(), SAMPLES.len());
     for (path, s) in SAMPLES {

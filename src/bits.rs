@@ -54,7 +54,7 @@ impl<'a> BitReader<'a> {
         let mut v: u64 = 0;
         let mut left = n as usize;
         while left > 0 {
-            let byte = self.data[self.pos >> 3] as u64;
+            let byte = u64::from(self.data[self.pos >> 3]);
             let bit_in_byte = self.pos & 7;
             let avail = 8 - bit_in_byte;
             let take = avail.min(left);

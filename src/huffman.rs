@@ -19,7 +19,7 @@ pub struct Codebook {
 
 impl Codebook {
     pub fn new(entries: &[HuffEntry]) -> Self {
-        let max_len = entries.iter().map(|e| e.1 as u32).max().unwrap_or(0);
+        let max_len = entries.iter().map(|e| u32::from(e.1)).max().unwrap_or(0);
         let mut by_len = vec![Vec::new(); max_len as usize + 1];
         for &(level, len, code) in entries {
             by_len[len as usize].push((code, level));
@@ -191,7 +191,7 @@ pub fn sample_coding(abits: u32, sel: u32) -> Result<SampleCoding, Error> {
         let bits = tables::BLOCK_CODE_BITS
             .iter()
             .find(|(l, _)| *l == levels)
-            .map(|(_, b)| *b as u32)
+            .map(|(_, b)| u32::from(*b))
             .expect("block code width for every Table 5-26 block code");
         SampleCoding::Block { levels, bits }
     };
@@ -284,7 +284,7 @@ mod tests {
             let book = Codebook::new(entries);
             let packed = pack(&entries.iter().map(|e| (e.1, e.2)).collect::<Vec<_>>());
             let mut r = BitReader::new(&packed);
-            for e in entries.iter() {
+            for e in *entries {
                 assert_eq!(book.decode(&mut r).unwrap(), e.0, "{name}: entry {e:?}");
             }
         }

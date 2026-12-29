@@ -93,8 +93,8 @@ impl RefSynth {
             let k = 31 - i;
             let (mut acc, mut acc2) = (0.0f64, 0.0f64);
             for j in (0..512).step_by(64) {
-                acc += coeff[i + j] as f64 * (self.x[i + j] - self.x[j + k]);
-                acc2 += coeff[32 + i + j] as f64 * (-self.x[i + j] - self.x[j + k]);
+                acc += f64::from(coeff[i + j]) * (self.x[i + j] - self.x[j + k]);
+                acc2 += f64::from(coeff[32 + i + j]) * (-self.x[i + j] - self.x[j + k]);
             }
             self.z[i] += acc;
             self.z[32 + i] += acc2;
@@ -217,12 +217,13 @@ impl LfeDecimator {
     fn design(sample_rate: f64) -> Self {
         use std::f64::consts::PI;
         const HALF: usize = LFE_TAPS / 2;
+        const PASS_WEIGHT: f64 = 4.0;
         let h = &tables::LFE_FIR_64X;
         // Zero-phase amplitude of a symmetric 512-tap filter from its upper half.
         let basis = |f: f64, k: usize| 2.0 * (2.0 * PI * f / sample_rate * (k as f64 + 0.5)).cos();
         let h_amp = |f: f64| {
             (0..HALF)
-                .map(|k| h[HALF + k] as f64 * basis(f, k))
+                .map(|k| f64::from(h[HALF + k]) * basis(f, k))
                 .sum::<f64>()
         };
         let nyq = sample_rate / 128.0;
@@ -236,7 +237,6 @@ impl LfeDecimator {
             ));
             f += 1.0;
         }
-        const PASS_WEIGHT: f64 = 4.0;
         let stop_weight = 30.0f64;
         let mut f = nyq;
         while f < sample_rate / 2.0 {
@@ -355,7 +355,7 @@ mod tests {
         for rate in [48_000u32, 44_100, 32_000] {
             let a = LfeDecimator::get(rate);
             let resp = |taps: &[f64], f: f64| {
-                let w = 2.0 * std::f64::consts::PI * f / rate as f64;
+                let w = 2.0 * std::f64::consts::PI * f / f64::from(rate);
                 let (re, im) = taps
                     .iter()
                     .enumerate()
@@ -364,9 +364,9 @@ mod tests {
                     });
                 (re * re + im * im).sqrt()
             };
-            let h: Vec<f64> = tables::LFE_FIR_64X.iter().map(|v| *v as f64).collect();
+            let h: Vec<f64> = tables::LFE_FIR_64X.iter().map(|v| f64::from(*v)).collect();
             let mut f = 0.0;
-            while f <= 120.0f64.min(0.4 * rate as f64 / 128.0) {
+            while f <= 120.0f64.min(0.4 * f64::from(rate) / 128.0) {
                 let g = 20.0 * (resp(&a.taps, f) * resp(&h, f) / 64.0).log10();
                 assert!(
                     g.abs() < 0.3,
@@ -376,10 +376,10 @@ mod tests {
             }
             // Input above fs/128 folds to `fa` and comes out at the
             // interpolator's gain there: what reaches the output.
-            let nyq = rate as f64 / 128.0;
+            let nyq = f64::from(rate) / 128.0;
             let mut worst = f64::MIN;
             let mut f = nyq;
-            while f < rate as f64 / 2.0 {
+            while f < f64::from(rate) / 2.0 {
                 let mut fa = f % (2.0 * nyq);
                 if fa > nyq {
                     fa = 2.0 * nyq - fa;

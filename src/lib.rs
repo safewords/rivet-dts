@@ -11,7 +11,7 @@
 //!   dynamic range control, both QMF prototypes, 64×/128× LFE interpolation,
 //!   **ADPCM prediction** and **high-frequency VQ** — the latter two with
 //!   the caveat below;
-//! - the **XCh** extension (6.4): the 6.1 back centre, undoing its embedded
+//! - the **`XCh`** extension (6.4): the 6.1 back centre, undoing its embedded
 //!   −3 dB downmix into the surrounds;
 //! - the **XXCH** extension (6.5), in the core or in the extension
 //!   substream: up to 7.1 and beyond, by loudspeaker mask, undoing embedded
@@ -141,7 +141,7 @@ const OUTPUT_SCALE: f64 = 1.0 / (1u32 << 23) as f64;
 /// Maximum primary channels the core carries (§5.4.3: `nPCHS`).
 const MAX_CHANNELS: usize = 5;
 
-/// −3 dB, the XCh downmix of the back centre into each surround (6.1).
+/// −3 dB, the `XCh` downmix of the back centre into each surround (6.1).
 const XCH_DOWNMIX: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// A left/right pair of core channel indices.
@@ -176,6 +176,10 @@ fn core_speakers(amode: u32) -> Result<&'static [Speaker], Error> {
 }
 
 /// The frame-level fields the decoder acts on (Tables 5-1 and 5-21).
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "one flag per header field, named as in Table 5-1"
+)]
 struct FrameHeader {
     total_samples: usize,
     amode: u32,
@@ -310,9 +314,13 @@ fn parse_header(r: &mut BitReader) -> Result<FrameHeader, Error> {
 /// ([`CoreInfo::extensions`]) or present but not decoded
 /// ([`CoreInfo::skipped`]), and which the decoder is to decode
 /// ([`Decoder::set_extensions`]).
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "a set: one flag per extension"
+)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct Extensions {
-    /// XCh: the 6.1 back centre (6.4).
+    /// `XCh`: the 6.1 back centre (6.4).
     pub xch: bool,
     /// XXCH: channels beyond 5.1 (6.5).
     pub xxch: bool,
@@ -339,7 +347,7 @@ impl Extensions {
         xll: false,
         lbr: false,
     };
-    /// Every extension this decoder decodes (XCh, XXCH, X96, XBR and the
+    /// Every extension this decoder decodes (`XCh`, XXCH, X96, XBR and the
     /// extension substream that carries them; XLL and LBR are not decoded).
     pub const ALL: Extensions = Extensions {
         xch: true,
@@ -351,7 +359,7 @@ impl Extensions {
         lbr: false,
     };
 
-    fn any(&self) -> bool {
+    fn any(self) -> bool {
         self.xch || self.xxch || self.x96 || self.xbr || self.exss || self.xll || self.lbr
     }
 }
@@ -374,6 +382,7 @@ pub struct Frame {
 
 impl Frame {
     /// Samples per channel.
+    #[must_use]
     pub fn samples_per_channel(&self) -> usize {
         self.samples.len() / self.channels
     }
@@ -407,6 +416,11 @@ pub struct CoreInfo {
 /// bytes, read without decoding it. `buf` must start with [`CORE_SYNC`].
 /// A DTS-HD stream follows each core frame with extension substream
 /// frames; [`packet_len`] covers those too.
+///
+/// # Errors
+///
+/// [`Error::Truncated`] when `buf` is shorter than 8 bytes, [`Error::NoSync`]
+/// when it does not start with a core sync word.
 pub fn frame_len(buf: &[u8]) -> Result<usize> {
     frame_len_of(buf)
 }
@@ -436,6 +450,12 @@ fn be32(buf: &[u8], off: usize) -> Option<u32> {
 /// them. For
 /// splitting a raw `.dts` / `.dtshd` elementary stream into the packets
 /// [`Decoder::decode`] takes.
+///
+/// # Errors
+///
+/// [`Error::NoSync`] when `buf` starts with neither a core nor an extension
+/// substream frame, and [`Error::Truncated`] when it ends inside a frame's
+/// header.
 pub fn packet_len(buf: &[u8]) -> Result<usize> {
     let mut off = match be32(buf, 0) {
         Some(CORE_SYNC) => frame_len_of(buf)?,
@@ -450,7 +470,7 @@ pub fn packet_len(buf: &[u8]) -> Result<usize> {
         }
         // A second substream frame with an index not above the last one
         // belongs to the next access unit.
-        let index = buf.get(at + 5).map(|b| b >> 6).unwrap_or(0);
+        let index = buf.get(at + 5).map_or(0, |b| b >> 6);
         if seen_index.is_some_and(|i| index <= i) {
             break;
         }
@@ -471,6 +491,10 @@ pub fn packet_len(buf: &[u8]) -> Result<usize> {
 /// carrying 14 bits of the stream (sync words 0xFE7F0180, 0x1FFFE800,
 /// 0xFF1F00E8). Returns the input unchanged when it is already 16-bit
 /// big-endian.
+///
+/// # Errors
+///
+/// [`Error::NoSync`] when no sync word of any of the four framings is in `raw`.
 pub fn normalize_framing(raw: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
     use std::borrow::Cow;
     let find = |pat: &[u8]| raw.windows(pat.len()).position(|w| w == pat);
@@ -527,7 +551,7 @@ pub fn normalize_framing(raw: &[u8]) -> Result<std::borrow::Cow<'_, [u8]>> {
                 let end = if j + 2 < words.len() { j } else { words.len() };
                 let (mut acc, mut nbits) = (0u32, 0u32);
                 for &w in &words[i..end] {
-                    acc = (acc << 14) | (w as u32 & 0x3FFF);
+                    acc = (acc << 14) | (u32::from(w) & 0x3FFF);
                     nbits += 14;
                     while nbits >= 8 {
                         out.push((acc >> (nbits - 8)) as u8);
@@ -610,6 +634,7 @@ impl Decoder {
     /// A decoder that decodes every extension it can, refuses predicted
     /// frames it has no code book for, and decodes VQ subbands as silence
     /// until given the D.10.2 code book.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             core: (0..MAX_CHANNELS).map(|_| ChState::new()).collect(),
@@ -643,7 +668,7 @@ impl Decoder {
         self.fallback = fallback;
     }
 
-    /// Decode the core only, as a legacy DTS decoder does: XCh, XXCH, X96,
+    /// Decode the core only, as a legacy DTS decoder does: `XCh`, XXCH, X96,
     /// XBR and the extension substream are skipped (and reported in
     /// [`CoreInfo::skipped`]). Off by default.
     pub fn set_core_only(&mut self, core_only: bool) {
@@ -668,11 +693,18 @@ impl Decoder {
     /// extension substream frames; or extension substream frames alone when
     /// they carry a core. Every frame decodes to its full block of PCM as
     /// it arrives, so nothing is held back and there is nothing to flush.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoSync`] when `packet` does not start with a sync word,
+    /// [`Error::Truncated`] when it ends inside a frame, [`Error::Invalid`]
+    /// when a frame breaks the syntax, and [`Error::Unsupported`] when it uses
+    /// what this decoder does not implement. The frames before the failing one
+    /// are then not returned.
     pub fn decode(&mut self, packet: &[u8]) -> Result<Vec<Frame>> {
         let mut frames = Vec::new();
         let mut off = 0usize;
-        while off + 4 <= packet.len() {
-            let sync = be32(packet, off).expect("4 bytes");
+        while let Some(sync) = be32(packet, off) {
             if sync == CORE_SYNC {
                 let flen = frame_len_of(&packet[off..])?;
                 if packet.len() - off < flen {
@@ -736,12 +768,14 @@ impl Decoder {
 
     /// The layout of the last frame whose header was read (set before its
     /// audio is decoded, so a frame refused later still sets it).
+    #[must_use]
     pub fn layout(&self) -> Option<Layout> {
         self.info.map(|i| i.layout)
     }
 
     /// The header fields of the last frame whose layout was mapped; `None`
     /// before the first.
+    #[must_use]
     pub fn info(&self) -> Option<CoreInfo> {
         self.info
     }
@@ -749,12 +783,14 @@ impl Decoder {
     /// Whether any frame so far carried high-frequency VQ subbands that
     /// decoded as silence for want of the D.10.2 code book (§5.4.3 allows
     /// ignoring them). Sticky: once true, it stays true.
+    #[must_use]
     pub fn hf_vq_skipped(&self) -> bool {
         self.hf_vq_skipped
     }
 
     /// How many subband predictions so far were estimated
     /// ([`AdpcmFallback::Estimate`]) rather than decoded.
+    #[must_use]
     pub fn adpcm_estimated(&self) -> u64 {
         self.core
             .iter()
@@ -838,7 +874,7 @@ impl Decoder {
             }
             let si = core::parse_side_info(&mut r, p, ssc)?;
             let rng = if h.dynf {
-                tables::DRC_MULTIPLIER[r.bits(8)? as usize] as f64
+                f64::from(tables::DRC_MULTIPLIER[r.bits(8)? as usize])
             } else {
                 1.0
             };
@@ -856,7 +892,7 @@ impl Decoder {
                 let count = 2 * h.lff as usize * ssc;
                 let mut raw = Vec::with_capacity(count);
                 for _ in 0..count {
-                    raw.push(r.sbits(8)? as f64);
+                    raw.push(f64::from(r.sbits(8)?));
                 }
                 let idx = r.bits(8)? as usize;
                 let scale = tables::SCALE_RMS_7BIT
@@ -864,7 +900,7 @@ impl Decoder {
                     .copied()
                     .filter(|v| *v > 0)
                     .ok_or(Error::Invalid("LFE scale index outside the 7-bit table"))?;
-                let rscale = scale as f64 * 0.035;
+                let rscale = f64::from(scale) * 0.035;
                 lfe_dec.extend(raw.iter().map(|v| v * rscale));
             }
 
@@ -1405,10 +1441,10 @@ impl Decoder {
             let factor = if h.lff == 1 { 128 } else { 64 };
             let mut core_lfe = Vec::with_capacity(h.total_samples);
             self.lfe.interpolate(&lfe_dec, factor, &mut core_lfe);
-            if out_rate != h.sample_rate {
-                self.lfe2x.interpolate(&core_lfe, &mut lfe_pcm);
-            } else {
+            if out_rate == h.sample_rate {
                 lfe_pcm = core_lfe;
+            } else {
+                self.lfe2x.interpolate(&core_lfe, &mut lfe_pcm);
             }
         }
         // Undo embedded downmixes, in the order the sets were decoded.

@@ -176,7 +176,7 @@ fn every_core_arrangement_maps_onto_canonical_order() {
             let l = layout(amode, lfe);
             assert_eq!(
                 l.channels(),
-                AMODE_CHANNELS[amode as usize] + lfe as usize,
+                AMODE_CHANNELS[amode as usize] + usize::from(lfe),
                 "AMODE {amode}"
             );
         }
@@ -251,8 +251,8 @@ fn hf_vq_subbands_use_a_supplied_book() {
     core::read_hf_vq(&mut r, &p, &si, 0, &mut bufs, Some(&book), &mut skipped).unwrap();
     assert!(!skipped);
     for m in 0..16 {
-        assert_eq!(bufs[0].s[2][m], 1000.0 * entries[777][m] as f64 / 16.0);
-        assert_eq!(bufs[0].s[3][m], 10.0 * entries[5][m] as f64 / 16.0);
+        assert_eq!(bufs[0].s[2][m], 1000.0 * f64::from(entries[777][m]) / 16.0);
+        assert_eq!(bufs[0].s[3][m], 10.0 * f64::from(entries[5][m]) / 16.0);
     }
     let mut r = bits::BitReader::new(&bytes);
     let p = core::parse_coding_params(&mut r, 1, &[]).unwrap();
@@ -276,13 +276,13 @@ fn x96_prototype_is_linear_phase_with_unit_gain() {
     }
     assert!((g.iter().sum::<f64>() - 1.0).abs() < 1e-6);
     // The peak is at the centre.
-    assert_eq!(g.iter().cloned().fold(0.0, f64::max), g[511]);
+    assert_eq!(g.iter().copied().fold(0.0, f64::max), g[511]);
 }
 
-/// D.11: the DmixTable entries are 2^15 · 10^(dB/20) on the stated grid
+/// D.11: the `DmixTable` entries are 2^15 · 10^(dB/20) on the stated grid
 /// (−60…−30 dB in 0.5 dB, −29.75…−15 in 0.25, −14.875…0 in 0.125), and
-/// InvDmixTbl is 2^16 over the same gain — except that the "−3 dB" entry
-/// is the exact 1/√2 (0.707107, as printed), the downmix gain of XCh.
+/// `InvDmixTbl` is 2^16 over the same gain — except that the "−3 dB" entry
+/// is the exact 1/√2 (0.707107, as printed), the downmix gain of `XCh`.
 #[test]
 fn downmix_table_follows_its_grid() {
     for i in 0..241usize {
@@ -293,6 +293,10 @@ fn downmix_table_follows_its_grid() {
         } else {
             -15.0 + 0.125 * (i - 120) as f64
         };
+        #[allow(
+            clippy::float_cmp,
+            reason = "the grid is made of eighths, which are exact, so it holds -3 itself"
+        )]
         let gain = if db == -3.0 {
             std::f64::consts::FRAC_1_SQRT_2
         } else {
@@ -300,13 +304,13 @@ fn downmix_table_follows_its_grid() {
         };
         let want = 32768.0 * gain;
         assert!(
-            (tables::DMIX_TABLE[i] as f64 - want).abs() <= 1.0,
+            (f64::from(tables::DMIX_TABLE[i]) - want).abs() <= 1.0,
             "index {i}: {} vs {want:.1}",
             tables::DMIX_TABLE[i]
         );
         if i >= 40 {
             let inv = 65536.0 / gain;
-            let got = tables::INV_DMIX_TABLE[i - 40] as f64;
+            let got = f64::from(tables::INV_DMIX_TABLE[i - 40]);
             assert!(
                 (got - inv).abs() / inv < 1e-4,
                 "inverse index {i}: {got} vs {inv:.1}"
@@ -337,7 +341,7 @@ fn corrupt_frames_never_panic() {
     };
     for i in 0..3000 {
         let mut p = frames[i % frames.len()].clone();
-        for _ in 0..1 + rnd() % 6 {
+        for _ in 0..=(rnd() % 6) {
             let k = (rnd() as usize) % p.len();
             p[k] ^= 1 << (rnd() % 8);
         }

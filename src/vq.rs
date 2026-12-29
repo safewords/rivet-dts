@@ -5,11 +5,11 @@
 //! - [`AdpcmCodebook`] — D.10.1, the ADPCM prediction coefficients: 4 096
 //!   vectors of four coefficients, each stored as the coefficient × 2¹³
 //!   (the spec's own example: the first entry is 9 928, i.e. 1.211 914 062 5).
-//!   Indexed by the 12-bit `PVQ` of the core, XCh, XXCh and X96 side
+//!   Indexed by the 12-bit `PVQ` of the core, `XCh`, `XXCh` and X96 side
 //!   information.
 //! - [`HfVqCodebook`] — D.10.2, the high-frequency subband vectors: 1 024
 //!   vectors of 32 elements, each element an 8-bit two's-complement integer
-//!   divided by 2⁴. Indexed by the 10-bit `HFREQ` (core, XCh, XXCh) and
+//!   divided by 2⁴. Indexed by the 10-bit `HFREQ` (core, `XCh`, `XXCh`) and
 //!   `HFREQ96` (X96).
 //!
 //! This crate contains neither table, and never will take them from another
@@ -55,6 +55,10 @@ impl fmt::Debug for AdpcmCodebook {
 impl AdpcmCodebook {
     /// From the 4 096 printed entries, in index order, each as four
     /// coefficients × 2¹³.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] unless there are exactly 4 096 vectors.
     pub fn from_entries(entries: &[[i16; ADPCM_ORDER]]) -> Result<Self, Error> {
         if entries.len() != ADPCM_VECTORS {
             return Err(Error::Invalid(
@@ -68,6 +72,10 @@ impl AdpcmCodebook {
 
     /// From 32 768 bytes: 4 096 × 4 big-endian 16-bit two's-complement
     /// entries, vector after vector.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] unless `bytes` is exactly 32 768 bytes long.
     pub fn from_be_bytes(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() != ADPCM_VECTORS * ADPCM_ORDER * 2 {
             return Err(Error::Invalid(
@@ -84,15 +92,17 @@ impl AdpcmCodebook {
     }
 
     /// The entries as stored (× 2¹³).
+    #[must_use]
     pub fn entries(&self) -> &[[i16; ADPCM_ORDER]] {
         &self.entries
     }
 
     /// Vector `pvq` as real coefficients (`Entry / 2¹³`, D.10.1):
     /// `x[m] = residual[m] + Σ c[n]·x[m−n−1]`.
+    #[must_use]
     pub fn coefficients(&self, pvq: usize) -> [f64; ADPCM_ORDER] {
         let v = self.entries[pvq];
-        std::array::from_fn(|n| v[n] as f64 / 8192.0)
+        std::array::from_fn(|n| f64::from(v[n]) / 8192.0)
     }
 
     /// A deterministic code book of 4 096 stable 4th-order predictors, built
@@ -100,6 +110,7 @@ impl AdpcmCodebook {
     /// per section). It is **not** the D.10.1 code book: a stream predicted
     /// with it is valid DTS syntax but decodes correctly only on a decoder
     /// given this same book. It exists to exercise the prediction paths.
+    #[must_use]
     pub fn private_test_book() -> Self {
         const RADII: [f64; 8] = [0.0, 0.5, 0.7, 0.8, 0.88, 0.93, 0.96, 0.98];
         let mut entries = Vec::with_capacity(ADPCM_VECTORS);
@@ -124,7 +135,7 @@ impl AdpcmCodebook {
                     a[2] * b[2],
                 ];
                 let q: [f64; ADPCM_ORDER] = std::array::from_fn(|n| (-p[n] * 8192.0).round());
-                if q.iter().all(|v| v.abs() <= i16::MAX as f64) {
+                if q.iter().all(|v| v.abs() <= f64::from(i16::MAX)) {
                     entries.push(q.map(|v| v as i16));
                     break;
                 }
@@ -156,6 +167,10 @@ impl fmt::Debug for HfVqCodebook {
 
 impl HfVqCodebook {
     /// From the 1 024 vectors of 32 elements, each element × 2⁴.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] unless there are exactly 1 024 vectors.
     pub fn from_entries(entries: &[[i8; HF_VQ_LEN]]) -> Result<Self, Error> {
         if entries.len() != HF_VQ_VECTORS {
             return Err(Error::Invalid(
@@ -169,6 +184,10 @@ impl HfVqCodebook {
 
     /// From the table as printed: 16 384 16-bit entries (big-endian here),
     /// 16 per vector, each holding two elements, high byte first.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] unless `bytes` is exactly 32 768 bytes long.
     pub fn from_be_bytes(bytes: &[u8]) -> Result<Self, Error> {
         if bytes.len() != HF_VQ_VECTORS * HF_VQ_LEN {
             return Err(Error::Invalid(
@@ -185,13 +204,15 @@ impl HfVqCodebook {
     }
 
     /// The entries as stored (× 2⁴).
+    #[must_use]
     pub fn entries(&self) -> &[[i8; HF_VQ_LEN]] {
         &self.entries
     }
 
     /// Element `m` of vector `index` as a real value (`int8 / 2⁴`).
+    #[must_use]
     pub fn element(&self, index: usize, m: usize) -> f64 {
-        self.entries[index][m] as f64 / 16.0
+        f64::from(self.entries[index][m]) / 16.0
     }
 }
 
@@ -239,6 +260,6 @@ mod tests {
         let hfb = HfVqCodebook::from_be_bytes(&hf).unwrap();
         assert_eq!(hfb.element(0, 1), 7.0 / 16.0);
         // Vector 1 starts at byte 32: element 4 is byte 36.
-        assert_eq!(hfb.element(1, 4), (36u32 * 7) as u8 as i8 as f64 / 16.0);
+        assert_eq!(hfb.element(1, 4), f64::from((36u32 * 7) as u8 as i8) / 16.0);
     }
 }

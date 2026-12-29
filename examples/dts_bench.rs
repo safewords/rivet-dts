@@ -68,7 +68,7 @@ fn main() {
             [
                 l,
                 r,
-                0.5 * (l + r),
+                f32::midpoint(l, r),
                 0.25 * (l + r),
                 0.5 * (l - r),
                 0.5 * (r - l),
@@ -95,7 +95,9 @@ fn main() {
             packets.extend(enc.flush().unwrap());
         });
         let mut h = 0xcbf2_9ce4_8422_2325u64;
-        packets.iter().for_each(|p| fnv(&mut h, p.iter().copied()));
+        for p in &packets {
+            fnv(&mut h, p.iter().copied());
+        }
         println!(
             "encode  {name:<10} {:7.1} x realtime (stream hash {h:016x})",
             secs / t

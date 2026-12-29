@@ -288,7 +288,7 @@ mod tests {
         st.end_frame(&prev);
         st.begin_frame(true);
         let residual: Vec<f64> = (0..16)
-            .map(|i| ((i * 37 % 11) as f64 - 5.0) * 0.1)
+            .map(|i| (f64::from(i * 37 % 11) - 5.0) * 0.1)
             .collect();
         let mut frame = residual.clone();
         // Two subsubframes, predicted one after the other.
