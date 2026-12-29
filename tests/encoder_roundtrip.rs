@@ -8,6 +8,7 @@
 
 use dts::{AdpcmCodebook, AdpcmFallback, Decoder, Encoder, EncoderConfig, Layout, Speaker};
 use std::f64::consts::PI;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 /// Every core arrangement (AMODE 0, 2, 5–9), with and without the LFE.
@@ -137,7 +138,7 @@ fn decode_with(mut dec: Decoder, e: &Encoded, layout: Layout, rate: u32) -> Vec<
             assert_eq!(d.layout, layout);
             assert_eq!(d.sample_rate, rate);
             for (k, s) in d.samples.iter().enumerate() {
-                out[k % d.channels].push(*s as f64);
+                out[k % d.channels].push(f64::from(*s));
             }
         }
     }
@@ -168,7 +169,7 @@ fn run(case: &Case, codebook: Option<Arc<AdpcmCodebook>>) -> Vec<f64> {
     let input: Vec<Vec<f64>> = speakers
         .iter()
         .enumerate()
-        .map(|(i, s)| channel_signal(i, *s == dts::Speaker::LFE, case.rate as f64, n))
+        .map(|(i, s)| channel_signal(i, *s == dts::Speaker::LFE, f64::from(case.rate), n))
         .collect();
     let mut cfg = EncoderConfig::new(case.rate, case.layout, case.bit_rate);
     cfg.adpcm_codebook = codebook;
@@ -278,7 +279,7 @@ fn default_filter_bank_is_filts_0_and_both_banks_round_trip() {
             .speakers()
             .iter()
             .enumerate()
-            .map(|(i, s)| channel_signal(i, *s == dts::Speaker::LFE, rate as f64, n))
+            .map(|(i, s)| channel_signal(i, *s == dts::Speaker::LFE, f64::from(rate), n))
             .collect();
         for perfect in [false, true] {
             let mut cfg = EncoderConfig::new(rate, layout, 1_536_000);
@@ -332,10 +333,10 @@ fn tone_level(x: &[f64], f: f64, rate: f64) -> f64 {
 #[test]
 fn frequency_response_is_flat() {
     for (rate, bit_rate) in [(48_000u32, 1_536_000u32), (44_100, 1_411_200)] {
-        let r = rate as f64;
+        let r = f64::from(rate);
         let n = rate as usize;
         let freqs: Vec<f64> = (0..26)
-            .map(|i| 50.0 * (400.0f64).powf(i as f64 / 25.0))
+            .map(|i| 50.0 * (400.0f64).powf(f64::from(i) / 25.0))
             .filter(|f| *f < 0.45 * r)
             .collect();
         let multitone: Vec<f64> = (0..n)
@@ -366,7 +367,7 @@ fn frequency_response_is_flat() {
             let a = tone_level(&input[0][win.clone()], *f, r);
             let b = tone_level(&out[0][win.start + e.delay..win.end + e.delay], *f, r);
             let db = 20.0 * (b / a).log10();
-            line += &format!(" {:.0}:{db:+.2}", f);
+            write!(line, " {f:.0}:{db:+.2}").unwrap();
             if *f <= 18_000.0 {
                 worst = worst.max(db.abs());
             }
@@ -378,7 +379,7 @@ fn frequency_response_is_flat() {
             let a = tone_level(&input[2][win.clone()], f, r);
             let b = tone_level(&out[2][win.start + e.delay..win.end + e.delay], f, r);
             let db = 20.0 * (b / a).log10();
-            lline += &format!(" {f:.0}:{db:+.2}");
+            write!(lline, " {f:.0}:{db:+.2}").unwrap();
             assert!(
                 db.abs() <= 1.0,
                 "{rate} Hz: LFE gain at {f} Hz is {db:+.2} dB"
@@ -401,7 +402,8 @@ fn adpcm_round_trips_with_a_shared_code_book() {
         .map(|c| {
             (0..n)
                 .map(|i| {
-                    0.4 * (2.0 * PI * (330.0 + 500.0 * c as f64) * i as f64 / rate as f64).sin()
+                    0.4 * (2.0 * PI * (330.0 + 500.0 * f64::from(c)) * i as f64 / f64::from(rate))
+                        .sin()
                 })
                 .collect()
         })
@@ -446,7 +448,7 @@ fn adpcm_round_trips_with_a_shared_code_book() {
         for f in &e.frames {
             for d in dec.decode(f).unwrap() {
                 for (k, s) in d.samples.iter().enumerate() {
-                    est[k % 2].push(*s as f64);
+                    est[k % 2].push(f64::from(*s));
                 }
             }
         }
@@ -484,7 +486,7 @@ fn adpcm_round_trips_with_a_shared_code_book() {
 /// header layout).
 fn has_pmode(f: &[u8]) -> bool {
     let bit = |p: usize| (f[p >> 3] >> (7 - (p & 7))) & 1;
-    let bits = |p: usize, n: usize| (0..n).fold(0u32, |a, i| (a << 1) | bit(p + i) as u32);
+    let bits = |p: usize, n: usize| (0..n).fold(0u32, |a, i| (a << 1) | u32::from(bit(p + i)));
     let pchs = bits(104 + 4, 3) as usize + 1;
     let subs: Vec<usize> = (0..pchs)
         .map(|c| bits(111 + 5 * c, 5) as usize + 2)

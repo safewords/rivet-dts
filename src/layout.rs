@@ -70,7 +70,10 @@ pub enum Speaker {
 
 /// Every [`Speaker`], in order.
 const ALL: [Speaker; 26] = {
-    use Speaker::*;
+    use Speaker::{
+        BC, BFC, BFL, BFR, BL, BR, FC, FL, FLC, FR, FRC, LFE, LFE2, SL, SR, TBC, TBL, TBR, TC, TFC,
+        TFL, TFR, TSL, TSR, WL, WR,
+    };
     [
         FL, FR, FC, LFE, BL, BR, FLC, FRC, BC, SL, SR, TC, TFL, TFC, TFR, TBL, TBC, TBR, WL, WR,
         LFE2, TSL, TSR, BFC, BFL, BFR,
@@ -87,6 +90,7 @@ pub struct SpeakerList {
 
 impl SpeakerList {
     /// The set of `speakers` (duplicates collapse), in canonical order.
+    #[must_use]
     pub fn new(speakers: &[Speaker]) -> Self {
         let mut list = [Speaker::FL; 26];
         let mut len = 0;
@@ -103,6 +107,7 @@ impl SpeakerList {
     }
 
     /// The speakers, in canonical order.
+    #[must_use]
     pub fn as_slice(&self) -> &[Speaker] {
         &self.list[..self.len as usize]
     }
@@ -142,9 +147,9 @@ pub enum Layout {
     Surround50Side,
     /// `5.1(side)`: FL FR FC LFE SL SR (`AMODE` 9 with the LFE).
     Surround51Side,
-    /// `6.0`: FL FR FC BC SL SR (5.0 core + XCh back centre).
+    /// `6.0`: FL FR FC BC SL SR (5.0 core + `XCh` back centre).
     Surround60,
-    /// `6.1`: FL FR FC LFE BC SL SR (5.1 core + XCh back centre).
+    /// `6.1`: FL FR FC LFE BC SL SR (5.1 core + `XCh` back centre).
     Surround61,
     /// `7.0`: FL FR FC BL BR SL SR.
     Surround70,
@@ -175,6 +180,7 @@ const NAMED: [Layout; 15] = [
 impl Layout {
     /// The layout of a set of speakers: a named one when it is one, else
     /// [`Custom`](Layout::Custom).
+    #[must_use]
     pub fn from_speakers(speakers: &[Speaker]) -> Layout {
         let list = SpeakerList::new(speakers);
         NAMED
@@ -186,6 +192,7 @@ impl Layout {
 
     /// The layout's conventional name (`"5.1(side)"`, `"stereo"`, …), or
     /// `"custom"`.
+    #[must_use]
     pub fn name(&self) -> &'static str {
         match self {
             Layout::Mono => "mono",
@@ -208,8 +215,9 @@ impl Layout {
     }
 
     /// The speakers, in the order the interleaved samples carry them.
+    #[must_use]
     pub fn speakers(&self) -> &[Speaker] {
-        use Speaker::*;
+        use Speaker::{BC, BL, BR, FC, FL, FR, LFE, SL, SR};
         match self {
             Layout::Mono => &[FC],
             Layout::Stereo => &[FL, FR],
@@ -231,6 +239,7 @@ impl Layout {
     }
 
     /// Channel count.
+    #[must_use]
     pub fn channels(&self) -> usize {
         self.speakers().len()
     }
@@ -239,7 +248,7 @@ impl Layout {
 impl fmt::Display for Layout {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Layout::Custom(l) => write!(f, "custom{:?}", l),
+            Layout::Custom(l) => write!(f, "custom{l:?}"),
             _ => f.write_str(self.name()),
         }
     }
@@ -247,7 +256,7 @@ impl fmt::Display for Layout {
 
 /// The core's channels for `AMODE` 0–9, in coded order (Table 5-4).
 pub(crate) fn amode_speakers(amode: u32) -> Option<&'static [Speaker]> {
-    use Speaker::*;
+    use Speaker::{BC, FC, FL, FR, SL, SR};
     Some(match amode {
         0 => &[FC],
         1..=4 => &[FL, FR],
@@ -262,8 +271,15 @@ pub(crate) fn amode_speakers(amode: u32) -> Option<&'static [Speaker]> {
 
 /// The speaker of each bit of the XXCH / core activity masks (Table 6-22),
 /// `None` for LFE1 (carried by the core LFE) and reserved bits.
+#[allow(
+    clippy::match_same_arms,
+    reason = "one arm per bit, in the order of Table 6-22"
+)]
 pub(crate) fn xxch_mask_speaker(bit: u32) -> Option<Speaker> {
-    use Speaker::*;
+    use Speaker::{
+        BC, BFC, BFL, BFR, BL, BR, FC, FL, FLC, FR, FRC, LFE, LFE2, SL, SR, TBC, TBL, TBR, TC, TFC,
+        TFL, TFR, TSL, TSR, WL, WR,
+    };
     Some(match bit {
         0 => FC,
         1 => FL,

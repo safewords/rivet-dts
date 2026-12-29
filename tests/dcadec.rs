@@ -1,5 +1,5 @@
 //! This crate's decoder against an independent one, run as a black box:
-//! libdca's `dcadec` command-line tool (VideoLAN; Debian / Ubuntu package
+//! libdca's `dcadec` command-line tool (`VideoLAN`; Debian / Ubuntu package
 //! `libdca-utils`). Only its output is used — its source was not read.
 //!
 //! The streams are this crate's encoder's: a different known signal per
@@ -33,6 +33,7 @@
 
 use dts::{Decoder, Encoder, EncoderConfig, Layout, Speaker};
 use std::f64::consts::PI;
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -135,12 +136,12 @@ fn all_layouts() -> Vec<Layout> {
 fn encode_and_decode(cfg: EncoderConfig, seconds: f64) -> (Vec<u8>, Vec<Vec<f64>>) {
     let layout = cfg.layout;
     let rate = cfg.sample_rate;
-    let n = (rate as f64 * seconds) as usize;
+    let n = (f64::from(rate) * seconds) as usize;
     let speakers = layout.speakers();
     let input: Vec<Vec<f64>> = speakers
         .iter()
         .enumerate()
-        .map(|(i, s)| channel_signal(i, *s == Speaker::LFE, rate as f64, n))
+        .map(|(i, s)| channel_signal(i, *s == Speaker::LFE, f64::from(rate), n))
         .collect();
     let mut enc = Encoder::new(cfg).expect("valid configuration");
     let inter: Vec<f32> = (0..n)
@@ -154,7 +155,7 @@ fn encode_and_decode(cfg: EncoderConfig, seconds: f64) -> (Vec<u8>, Vec<Vec<f64>
         for d in dec.decode(f).unwrap() {
             assert_eq!(d.layout, layout);
             for (k, s) in d.samples.iter().enumerate() {
-                out[k % d.channels].push(*s as f64);
+                out[k % d.channels].push(f64::from(*s));
             }
         }
     }
@@ -168,7 +169,7 @@ fn read_wav(b: &[u8]) -> (u32, Vec<Vec<f64>>) {
         // Raw interleaved f32 stereo (`-o float`).
         let mut out = vec![Vec::new(); 2];
         for (i, v) in b.as_chunks::<4>().0.iter().enumerate() {
-            out[i % 2].push(f32::from_le_bytes(*v) as f64);
+            out[i % 2].push(f64::from(f32::from_le_bytes(*v)));
         }
         return (48_000, out);
     }
@@ -204,12 +205,12 @@ fn read_wav(b: &[u8]) -> (u32, Vec<Vec<f64>>) {
             match (fmt, bits) {
                 (3, 32) => {
                     for (i, s) in data.as_chunks::<4>().0.iter().enumerate() {
-                        out[i % chans].push(f32::from_le_bytes(*s) as f64);
+                        out[i % chans].push(f64::from(f32::from_le_bytes(*s)));
                     }
                 }
                 (1, 16) => {
                     for (i, s) in data.as_chunks::<2>().0.iter().enumerate() {
-                        out[i % chans].push(i16::from_le_bytes(*s) as f64 / 32768.0);
+                        out[i % chans].push(f64::from(i16::from_le_bytes(*s)) / 32768.0);
                     }
                 }
                 _ => panic!("WAVE format {fmt} at {bits} bits not handled"),
@@ -365,7 +366,11 @@ fn compare(bin: &str, cfg: EncoderConfig, dir: &Path) -> Result<Agreement, Strin
         // once it is divided out.
         let g = gain(&ours[c], &theirs[t], lag, 2048);
         let shape = rel_rms(&ours[c], &theirs[t], lag, g, 2048);
-        line += &format!(" {s:?}→{t}: gain {g:.6} rel {r:.2e} (after gain {shape:.2e})");
+        write!(
+            line,
+            " {s:?}→{t}: gain {g:.6} rel {r:.2e} (after gain {shape:.2e})"
+        )
+        .unwrap();
         agreement.gain = agreement.gain.max((g - 1.0).abs());
         agreement.shape = agreement.shape.max(shape);
     }

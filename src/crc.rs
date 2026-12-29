@@ -6,7 +6,7 @@
 pub(crate) fn crc16(data: &[u8]) -> u16 {
     let mut c: u16 = 0xFFFF;
     for &b in data {
-        c ^= (b as u16) << 8;
+        c ^= u16::from(b) << 8;
         for _ in 0..8 {
             c = if c & 0x8000 != 0 {
                 (c << 1) ^ 0x1021

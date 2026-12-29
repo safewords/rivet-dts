@@ -33,13 +33,13 @@ impl EncBook {
         self.codes
             .get(i as usize)
             .filter(|c| c.0 > 0)
-            .map(|c| c.0 as u32)
+            .map(|c| u32::from(c.0))
     }
 
     pub fn put(&self, w: &mut BitWriter, level: i32) {
         let (len, code) = self.codes[(level - self.min) as usize];
         debug_assert!(len > 0, "level {level} not in book");
-        w.put(code, len as u32);
+        w.put(code, u32::from(len));
     }
 }
 
@@ -188,7 +188,7 @@ pub fn codings(abits: u32) -> &'static [Coding] {
             let bits = tables::BLOCK_CODE_BITS
                 .iter()
                 .find(|(l, _)| *l == levels)
-                .map(|(_, b)| *b as u32)
+                .map(|(_, b)| u32::from(*b))
                 .expect("block code width");
             Coding::Block { levels, bits }
         };
@@ -303,10 +303,14 @@ mod tests {
                 let mut got = [0i32; 8];
                 match huffman::sample_coding(abits, sel_field).unwrap() {
                     SampleCoding::Huffman(b) => {
-                        got.iter_mut().for_each(|v| *v = b.decode(&mut r).unwrap())
+                        for v in &mut got {
+                            *v = b.decode(&mut r).unwrap();
+                        }
                     }
                     SampleCoding::Raw { bits } => {
-                        got.iter_mut().for_each(|v| *v = r.sbits(bits).unwrap())
+                        for v in &mut got {
+                            *v = r.sbits(bits).unwrap();
+                        }
                     }
                     SampleCoding::Block { levels, bits } => {
                         let mut blk = [0i32; 4];
@@ -327,9 +331,9 @@ mod tests {
         for shuff in 0..5 {
             let mut w = BitWriter::new();
             let levels: Vec<i32> = (-64..=64).collect();
-            levels
-                .iter()
-                .for_each(|l| scale_book(shuff).put(&mut w, *l));
+            for l in &levels {
+                scale_book(shuff).put(&mut w, *l);
+            }
             let bytes = w.into_bytes();
             let mut r = BitReader::new(&bytes);
             let dec = huffman::scale_book(shuff).unwrap();

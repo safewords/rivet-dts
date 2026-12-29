@@ -1,4 +1,4 @@
-//! The subband coding shared by the core (clause 5) and the XCh and XXCH
+//! The subband coding shared by the core (clause 5) and the `XCh` and XXCH
 //! channel extensions (6.4, 6.5): the per-channel coding header from `SUBS`
 //! to `ADJ` (Tables 5-21, 6-18, 6-23), the subframe side information
 //! (Tables 5-28, 6-19, 6-24) and the audio data arrays (Tables 5-29, 6-20,
@@ -202,7 +202,7 @@ fn scale_lookup(shuff: u32, idx: usize) -> Result<f64, Error> {
         tables::SCALE_RMS_6BIT.get(idx).copied()
     };
     match v {
-        Some(v) if v > 0 => Ok(v as f64),
+        Some(v) if v > 0 => Ok(f64::from(v)),
         _ => Err(Error::Invalid(
             "scale factor index outside the quantisation table",
         )),
@@ -329,7 +329,7 @@ pub(crate) fn read_join_scales(
             .ok()
             .and_then(|i| tables::JOINT_INTENSITY_SCALE.get(i).copied())
             .ok_or(Error::Invalid("joint intensity scale index out of range"))?;
-        *v = scale as f64;
+        *v = f64::from(scale);
     }
     Ok(out)
 }
@@ -446,7 +446,7 @@ pub(crate) fn read_subsubframe(
             if abits == 0 {
                 out.fill(0.0);
             } else {
-                let step = ctx.step_table[abits as usize] as f64 / (1u32 << 22) as f64;
+                let step = f64::from(ctx.step_table[abits as usize]) / f64::from(1u32 << 22);
                 let tm = if si.tmode[ch][sb] == 0 {
                     si.ssc
                 } else {
@@ -462,7 +462,7 @@ pub(crate) fn read_subsubframe(
                     scale *= p.adj[ch][abits as usize - 1];
                 }
                 for (o, v) in out.iter_mut().zip(&q) {
-                    *o = scale * *v as f64;
+                    *o = scale * f64::from(*v);
                 }
             }
             if si.pmode[ch][sb] {

@@ -104,7 +104,7 @@ mod tests {
     fn finds_a_predictor_for_a_tone_and_scores_it_exactly() {
         let book = AdpcmCodebook::private_test_book();
         let sig: Vec<f64> = (0..20)
-            .map(|n| 1000.0 * (0.9 * n as f64 + 0.3).cos())
+            .map(|n| 1000.0 * (0.9 * f64::from(n) + 0.3).cos())
             .collect();
         let hist = [sig[3], sig[2], sig[1], sig[0]];
         let x = &sig[4..];
@@ -125,7 +125,7 @@ mod tests {
         assert!((error(&nm, &c) - direct).abs() < 1e-6 * direct.max(1.0));
         // White noise is not predictable.
         let noise: Vec<f64> = (0..20)
-            .map(|n| ((n * 7919 % 101) as f64 - 50.0) * 10.0)
+            .map(|n| (f64::from(n * 7919 % 101) - 50.0) * 10.0)
             .collect();
         assert!(
             best_vector(

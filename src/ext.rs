@@ -1,4 +1,4 @@
-//! The core extensions of clause 6: XCh (6.4), XXCH (6.5), X96 (6.2) and
+//! The core extensions of clause 6: `XCh` (6.4), XXCH (6.5), X96 (6.2) and
 //! XBR (6.3). Each one's frame is located (by the caller) at its DWORD-
 //! aligned sync word, inside the core frame or as a component of an
 //! extension substream asset, and decoded here into subband samples that
@@ -12,7 +12,7 @@ use super::crc::crc16;
 use super::huffman::{self, Codebook};
 use super::tables;
 
-/// XCh sync word (Table 6-17).
+/// `XCh` sync word (Table 6-17).
 pub(crate) const SYNC_XCH: u32 = 0x5A5A_5A5A;
 /// XXCH sync word (Table 6-21).
 pub(crate) const SYNC_XXCH: u32 = 0x4700_4A03;
@@ -55,7 +55,7 @@ pub(crate) fn check_prediction(predicted: usize, ctx: &AudioCtx, what: &str) -> 
     Ok(())
 }
 
-/// The subframes of an XCh or XXCH channel set (Tables 6-19/6-20,
+/// The subframes of an `XCh` or XXCH channel set (Tables 6-19/6-20,
 /// 6-24/6-25): side information, VQ subbands, subsubframes, joint coding.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn decode_set_subframes(
@@ -89,7 +89,7 @@ pub(crate) fn decode_set_subframes(
     Ok(tmodes)
 }
 
-/// The XCh frame header and audio header (Tables 6-17, 6-18), from the
+/// The `XCh` frame header and audio header (Tables 6-17, 6-18), from the
 /// sync word: `(XChFSIZE, channel count, coding params)`.
 pub(crate) fn parse_xch_header(
     r: &mut BitReader,
@@ -179,7 +179,7 @@ fn c6_gain(code: u32) -> Result<f64, Error> {
     let idx = ((code - 1) << 2) as usize;
     tables::DMIX_TABLE
         .get(idx)
-        .map(|v| *v as f64 / 32768.0)
+        .map(|v| f64::from(*v) / 32768.0)
         .ok_or(Error::Invalid("downmix coefficient code out of range"))
 }
 
@@ -371,7 +371,7 @@ impl Noise {
         x ^= x >> 17;
         x ^= x << 5;
         self.0 = x;
-        x as f64 / u32::MAX as f64 - 0.5
+        f64::from(x) / f64::from(u32::MAX) - 0.5
     }
 }
 
@@ -443,12 +443,13 @@ pub(crate) fn decode_x96_subframes(
                         .decode(r)?;
                     acc
                 };
-                scales[ch][sb] = usize::try_from(idx)
-                    .ok()
-                    .and_then(|i| tables::SCALE_RMS_6BIT.get(i).copied())
-                    .filter(|v| *v > 0)
-                    .ok_or(Error::Invalid("SCALES96 index outside the 6-bit table"))?
-                    as f64;
+                scales[ch][sb] = f64::from(
+                    usize::try_from(idx)
+                        .ok()
+                        .and_then(|i| tables::SCALE_RMS_6BIT.get(i).copied())
+                        .filter(|v| *v > 0)
+                        .ok_or(Error::Invalid("SCALES96 index outside the 6-bit table"))?,
+                );
             }
         }
         let mut join_shuff = [0u32; MAX_SET];
@@ -470,11 +471,12 @@ pub(crate) fn decode_x96_subframes(
                             .ok_or(Error::Invalid("JOIN_SHUFF96 without a code book"))?
                             .decode(r)?,
                     };
-                    join_scales[ch][sb] = usize::try_from(raw + 64)
-                        .ok()
-                        .and_then(|i| tables::JOINT_INTENSITY_SCALE.get(i).copied())
-                        .ok_or(Error::Invalid("joint intensity scale index out of range"))?
-                        as f64;
+                    join_scales[ch][sb] = f64::from(
+                        usize::try_from(raw + 64)
+                            .ok()
+                            .and_then(|i| tables::JOINT_INTENSITY_SCALE.get(i).copied())
+                            .ok_or(Error::Invalid("joint intensity scale index out of range"))?,
+                    );
                 }
             }
         }
@@ -495,16 +497,13 @@ pub(crate) fn decode_x96_subframes(
                         for chunk in 0..nsamp.div_ceil(16) {
                             let index = r.bits(10)? as usize;
                             let len = (nsamp - chunk * 16).min(16);
-                            match ctx.hf_book {
-                                Some(b) => {
-                                    for m in 0..len {
-                                        out[chunk * 16 + m] = b.element(index, m) * scales[ch][sb];
-                                    }
+                            if let Some(b) = ctx.hf_book {
+                                for m in 0..len {
+                                    out[chunk * 16 + m] = b.element(index, m) * scales[ch][sb];
                                 }
-                                None => {
-                                    *hf_skipped = true;
-                                    out[chunk * 16..chunk * 16 + len].fill(0.0);
-                                }
+                            } else {
+                                *hf_skipped = true;
+                                out[chunk * 16..chunk * 16 + len].fill(0.0);
                             }
                         }
                     }
@@ -526,11 +525,11 @@ pub(crate) fn decode_x96_subframes(
                     let coding =
                         huffman::sample_coding(core_abits, if core_abits <= 10 { sel } else { 0 })?;
                     core::read_indices(r, coding, &mut q)?;
-                    let step = step_table[core_abits as usize] as f64 / (1u32 << 22) as f64;
+                    let step = f64::from(step_table[core_abits as usize]) / f64::from(1u32 << 22);
                     let scale = step * scales[ch][sb];
                     let t = t0 + 8 * ssf;
                     for (o, v) in bufs[ch].s[sb][t..t + 8].iter_mut().zip(&q) {
-                        *o = scale * *v as f64;
+                        *o = scale * f64::from(*v);
                     }
                 }
             }
@@ -674,7 +673,7 @@ pub(crate) fn decode_xbr(
                             } else {
                                 tables::SCALE_RMS_6BIT.get(i).copied()
                             };
-                            v.map(|v| v as f64)
+                            v.map(f64::from)
                                 .ok_or(Error::Invalid("XBR scale index outside the table"))
                         };
                         pair[0] = look(r.bits(scale_bits[ch])? as usize)?;
@@ -694,12 +693,12 @@ pub(crate) fn decode_xbr(
                         let a = abits[ch][sb] as usize;
                         let mut q = [0i32; 8];
                         if a > 7 {
-                            for v in q.iter_mut() {
+                            for v in &mut q {
                                 *v = r.sbits(a as u32 - 3)?;
                             }
                         } else if a > 0 {
                             let levels = [3u32, 5, 7, 9, 13, 17, 25][a - 1];
-                            let bits = tables::BLOCK_CODE_BITS[a - 1].1 as u32;
+                            let bits = u32::from(tables::BLOCK_CODE_BITS[a - 1].1);
                             let mut block = [0i32; 4];
                             for half in 0..2 {
                                 huffman::decode_block(r.bits(bits)?, levels, &mut block)?;
@@ -708,11 +707,11 @@ pub(crate) fn decode_xbr(
                         } else {
                             continue;
                         }
-                        let step = *step_table
-                            .get(a)
-                            .ok_or(Error::Invalid("XBR ABITS above 26"))?
-                            as f64
-                            / (1u32 << 22) as f64;
+                        let step = f64::from(
+                            *step_table
+                                .get(a)
+                                .ok_or(Error::Invalid("XBR ABITS above 26"))?,
+                        ) / f64::from(1u32 << 22);
                         let tm = if tmode_flag {
                             target[ch].tmode.get(sf).map_or(0, |t| t[sb.min(NSB - 1)])
                         } else {
@@ -726,7 +725,7 @@ pub(crate) fn decode_xbr(
                         let t = t0 + 8 * ssf;
                         if sb < target[ch].buf.s.len() && t + 8 <= blocks {
                             for (m, v) in q.iter().enumerate() {
-                                target[ch].buf.s[sb][t + m] += step * sf_ * *v as f64;
+                                target[ch].buf.s[sb][t + m] += step * sf_ * f64::from(*v);
                             }
                         }
                     }

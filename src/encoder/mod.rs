@@ -147,6 +147,7 @@ impl Default for EncoderConfig {
 
 impl EncoderConfig {
     /// A configuration with the defaults for the other fields.
+    #[must_use]
     pub fn new(sample_rate: u32, layout: Layout, bit_rate: u32) -> Self {
         Self {
             sample_rate,
@@ -242,6 +243,12 @@ pub struct Encoder {
 
 impl Encoder {
     /// Validate `cfg` and set up the encoder.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Unsupported`] for a sample rate other than 48, 44.1 or 32 kHz,
+    /// a bit rate or layout the core does not have, or a bit rate that the
+    /// frame size or the side information rules out.
     pub fn new(cfg: EncoderConfig) -> Result<Self, Error> {
         let sfreq = match cfg.sample_rate {
             48_000 => 13,
@@ -263,9 +270,10 @@ impl Encoder {
                     cfg.bit_rate
                 ))
             })?;
-        let frame_bytes =
-            ((cfg.bit_rate as u64 * FRAME_SAMPLES as u64 / cfg.sample_rate as u64 / 8) & !1)
-                as usize;
+        let frame_bytes = ((u64::from(cfg.bit_rate) * FRAME_SAMPLES as u64
+            / u64::from(cfg.sample_rate)
+            / 8)
+            & !1) as usize;
         if !(96..=16_384).contains(&frame_bytes) {
             return Err(Error::Unsupported(format!(
                 "{} b/s at {} Hz gives {frame_bytes}-byte frames; FSIZE must be 95..=16383",
@@ -286,7 +294,8 @@ impl Encoder {
                     .map(|c| spk.iter().position(|s| s == c))
                     .collect();
                 let slots = slots?;
-                (slots.len() + lfe_slot.is_some() as usize == spk.len()).then_some((amode, slots))
+                (slots.len() + usize::from(lfe_slot.is_some()) == spk.len())
+                    .then_some((amode, slots))
             })
             .ok_or_else(|| {
                 Error::Unsupported(format!(
@@ -327,6 +336,7 @@ impl Encoder {
     }
 
     /// Bytes per frame (`FSIZE` + 1); every frame has this size.
+    #[must_use]
     pub fn frame_bytes(&self) -> usize {
         self.frame_bytes
     }
@@ -334,11 +344,13 @@ impl Encoder {
     /// End-to-end delay: decoded sample `n` reconstructs input sample
     /// `n − delay()` (the analysis bank's lookahead, a whole number of
     /// blocks; the LFE path is aligned to it).
+    #[must_use]
     pub fn delay(&self) -> usize {
         DELAY
     }
 
     /// The configuration in use.
+    #[must_use]
     pub fn config(&self) -> &EncoderConfig {
         &self.cfg
     }
@@ -346,6 +358,11 @@ impl Encoder {
     /// Feed interleaved samples (±1.0 full scale, `layout.channels()` per
     /// sample frame, in the layout's speaker order); returns every frame
     /// completed by them.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Invalid`] when `interleaved` is not a whole number of sample
+    /// frames.
     pub fn encode(&mut self, interleaved: &[f32]) -> Result<Vec<Vec<u8>>, Error> {
         if !interleaved.len().is_multiple_of(self.in_channels) {
             return Err(Error::Invalid(
@@ -354,10 +371,10 @@ impl Encoder {
         }
         for frame in interleaved.chunks_exact(self.in_channels) {
             for (c, &slot) in self.core_slots.iter().enumerate() {
-                self.buf[c].push(frame[slot] as f64 * PCM_SCALE);
+                self.buf[c].push(f64::from(frame[slot]) * PCM_SCALE);
             }
             if let Some(slot) = self.lfe_slot {
-                self.lfe_buf.push(frame[slot] as f64 * PCM_SCALE);
+                self.lfe_buf.push(f64::from(frame[slot]) * PCM_SCALE);
             }
         }
         self.received += (interleaved.len() / self.in_channels) as u64;
@@ -370,6 +387,10 @@ impl Encoder {
 
     /// Encode what is left, padded with silence, so that the decoded
     /// stream covers every input sample (after [`delay`](Self::delay)).
+    ///
+    /// # Errors
+    ///
+    /// Never: the signature is [`encode`](Self::encode)'s.
     pub fn flush(&mut self) -> Result<Vec<Vec<u8>>, Error> {
         let needed = (DELAY as u64 + self.received).div_ceil(FRAME_SAMPLES as u64);
         let mut out = Vec::new();
@@ -405,10 +426,10 @@ impl Encoder {
     /// subband-domain noise energy per sample.
     fn absolute_threshold(sample_rate: u32, synthesis_energy: f64) -> [f64; BANDS] {
         std::array::from_fn(|sb| {
-            let width = sample_rate as f64 / 64.0;
+            let width = f64::from(sample_rate) / 64.0;
             let db = (0..8)
                 .map(|i| {
-                    let f = ((sb as f64 + (i as f64 + 0.5) / 8.0) * width).max(20.0) / 1000.0;
+                    let f = ((sb as f64 + (f64::from(i) + 0.5) / 8.0) * width).max(20.0) / 1000.0;
                     3.64 * f.powf(-0.8) - 6.5 * (-0.6 * (f - 3.3).powi(2)).exp() + 1e-3 * f.powi(4)
                 })
                 .fold(f64::INFINITY, f64::min)
@@ -724,7 +745,7 @@ fn make_opt(
         opt.noise = x.iter().map(|v| v * v).sum();
         return opt;
     }
-    let step = tables::STEP_SIZE_LOSSY_Q22[a] as f64 / (1u32 << 22) as f64;
+    let step = f64::from(tables::STEP_SIZE_LOSSY_Q22[a]) / f64::from(1u32 << 22);
     let qmax = entropy::max_index(a as u32);
     let half = SUBBAND_SAMPLES / 2;
     // What is quantised: the samples, or (open loop, for the scale factor)
@@ -743,9 +764,9 @@ fn make_opt(
     };
     let seg_peak = |r: std::ops::Range<usize>| target[r].iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let pick_sf = |peak: f64| {
-        let reach = qmax as f64 * step;
+        let reach = f64::from(qmax) * step;
         (0..63)
-            .find(|&i| tables::SCALE_RMS_6BIT[i] as f64 * reach >= peak)
+            .find(|&i| f64::from(tables::SCALE_RMS_6BIT[i]) * reach >= peak)
             .unwrap_or(62)
     };
     if tmode {
@@ -759,12 +780,12 @@ fn make_opt(
     }
     let mut h = *hist;
     for m in 0..SUBBAND_SAMPLES {
-        let delta = step * tables::SCALE_RMS_6BIT[opt.sf[usize::from(m >= half)]] as f64;
+        let delta = step * f64::from(tables::SCALE_RMS_6BIT[opt.sf[usize::from(m >= half)]]);
         let p = pred.map_or(0.0, |c| (0..ADPCM_ORDER).map(|n| c[n] * h[n]).sum());
         let q = ((x[m] - p) / delta)
             .round()
-            .clamp(-qmax as f64, qmax as f64) as i32;
-        let rec = q as f64 * delta + p;
+            .clamp(f64::from(-qmax), f64::from(qmax)) as i32;
+        let rec = f64::from(q) * delta + p;
         opt.q[m] = q;
         opt.rec[m] = rec;
         opt.noise += (x[m] - rec).powi(2);
@@ -809,7 +830,7 @@ fn group_bits(chb: &[Band], a: usize) -> u64 {
                 if c == u32::MAX {
                     return u64::MAX;
                 }
-                sum += c as u64;
+                sum += u64::from(c);
             }
             let adj = if a <= 10 && entropy::codings(a as u32)[sel].is_huffman() && sum > 0 {
                 2
@@ -839,7 +860,7 @@ fn choose_sel(chb: &[Band]) -> [usize; 10] {
                 sum = if c == u32::MAX {
                     u64::MAX
                 } else {
-                    sum.saturating_add(c as u64)
+                    sum.saturating_add(u64::from(c))
                 };
             }
             if !any {
@@ -863,12 +884,11 @@ fn choose_shuff(list: &[usize]) -> u32 {
         let mut prev = 0i32;
         let mut bits = 0u64;
         for &idx in list {
-            match book.len(idx as i32 - prev) {
-                Some(l) => bits += l as u64,
-                None => {
-                    bits = u64::MAX;
-                    break;
-                }
+            if let Some(l) = book.len(idx as i32 - prev) {
+                bits += u64::from(l);
+            } else {
+                bits = u64::MAX;
+                break;
             }
             prev = idx as i32;
         }
@@ -1092,9 +1112,9 @@ impl Leader {
 fn quantise_lfe(d: &[f64; LFE_SAMPLES]) -> ([i32; LFE_SAMPLES], usize) {
     let peak = d.iter().fold(0.0f64, |m, v| m.max(v.abs()));
     let idx = (0..125)
-        .find(|&i| tables::SCALE_RMS_7BIT[i] as f64 * 0.035 * 127.0 >= peak)
+        .find(|&i| f64::from(tables::SCALE_RMS_7BIT[i]) * 0.035 * 127.0 >= peak)
         .unwrap_or(124);
-    let step = tables::SCALE_RMS_7BIT[idx] as f64 * 0.035;
+    let step = f64::from(tables::SCALE_RMS_7BIT[idx]) * 0.035;
     (
         d.map(|v| (v / step).round().clamp(-128.0, 127.0) as i32),
         idx,
@@ -1122,7 +1142,7 @@ mod tests {
     fn adpcm_quantisation_matches_the_reference_inverse() {
         let book = AdpcmCodebook::private_test_book();
         let sig: Vec<f64> = (0..36)
-            .map(|n| 3.0e5 * (0.7 * n as f64).sin() + 2.0e4 * (2.1 * n as f64).cos())
+            .map(|n| 3.0e5 * (0.7 * f64::from(n)).sin() + 2.0e4 * (2.1 * f64::from(n)).cos())
             .collect();
         let hist = [sig[3], sig[2], sig[1], sig[0]];
         let x: [f64; 16] = std::array::from_fn(|m| sig[4 + m]);
@@ -1130,9 +1150,9 @@ mod tests {
         let c = book.coefficients(pvq);
         for a in [3usize, 6, 9, 12] {
             let o = make_opt(&x, a, false, Some(c), &hist);
-            let step = tables::STEP_SIZE_LOSSY_Q22[a] as f64 / (1u32 << 22) as f64;
-            let delta = step * tables::SCALE_RMS_6BIT[o.sf[0]] as f64;
-            let residual: Vec<f64> = o.q.iter().map(|q| *q as f64 * delta).collect();
+            let step = f64::from(tables::STEP_SIZE_LOSSY_Q22[a]) / f64::from(1u32 << 22);
+            let delta = step * f64::from(tables::SCALE_RMS_6BIT[o.sf[0]]);
+            let residual: Vec<f64> = o.q.iter().map(|q| f64::from(*q) * delta).collect();
             let mut h = hist;
             let rec = adpcm::inverse_adpcm(&c, &mut h, &residual);
             for m in 0..16 {
@@ -1157,9 +1177,9 @@ mod tests {
     fn lfe_quantiser_covers_its_peak() {
         let d = [1.0e6, -2.0e6, 0.0, 5.0, 3.0e6, -3.0e6, 1.0, 0.0];
         let (q, idx) = quantise_lfe(&d);
-        let step = tables::SCALE_RMS_7BIT[idx] as f64 * 0.035;
+        let step = f64::from(tables::SCALE_RMS_7BIT[idx]) * 0.035;
         for (v, q) in d.iter().zip(q) {
-            assert!((v - q as f64 * step).abs() <= step / 2.0 + 1e-9);
+            assert!((v - f64::from(q) * step).abs() <= step / 2.0 + 1e-9);
         }
     }
 }

@@ -32,22 +32,22 @@ static COS_MOD: LazyLock<[f64; 544]> = LazyLock::new(|| {
     let mut j = 0;
     for k in 0..16 {
         for i in 0..16 {
-            m[j] = (((2 * i + 1) * (2 * k + 1)) as f64 * PI / 64.0).cos();
+            m[j] = (f64::from((2 * i + 1) * (2 * k + 1)) * PI / 64.0).cos();
             j += 1;
         }
     }
     for k in 0..16 {
         for i in 0..16 {
-            m[j] = ((i * (2 * k + 1)) as f64 * PI / 32.0).cos();
+            m[j] = (f64::from(i * (2 * k + 1)) * PI / 32.0).cos();
             j += 1;
         }
     }
     for k in 0..16 {
-        m[j] = 0.25 / (2.0 * ((2 * k + 1) as f64 * PI / 128.0).cos());
+        m[j] = 0.25 / (2.0 * (f64::from(2 * k + 1) * PI / 128.0).cos());
         j += 1;
     }
     for k in 0..16 {
-        m[j] = -0.25 / (2.0 * ((2 * k + 1) as f64 * PI / 128.0).sin());
+        m[j] = -0.25 / (2.0 * (f64::from(2 * k + 1) * PI / 128.0).sin());
         j += 1;
     }
     m
@@ -99,8 +99,8 @@ crate::simd::avx2_or_portable! {
         for jj in (0..512).step_by(64) {
             for i in 0..32 {
                 let k = 31 - i;
-                acc[i] += coeff[i + jj] as f64 * (x[i + jj] - x[jj + k]);
-                acc2[i] += coeff[32 + i + jj] as f64 * (-x[i + jj] - x[jj + k]);
+                acc[i] += f64::from(coeff[i + jj]) * (x[i + jj] - x[jj + k]);
+                acc2[i] += f64::from(coeff[32 + i + jj]) * (-x[i + jj] - x[jj + k]);
             }
         }
         for i in 0..32 {
@@ -188,7 +188,7 @@ impl LfeInterp {
             for k in 0..factor {
                 let mut acc = 0.0f64;
                 for j in 0..taps {
-                    acc += self.hist[7 - j] * coeff[k + j * factor] as f64;
+                    acc += self.hist[7 - j] * f64::from(coeff[k + j * factor]);
                 }
                 out.push(acc);
             }
@@ -280,7 +280,7 @@ static COS_MOD_64: LazyLock<Vec<[f64; 64]>> = LazyLock::new(|| {
                 } else {
                     -1.0
                 };
-                s * (PI / 64.0 * (k as f64 + 0.5) * (j as f64 + 32.5)).cos()
+                s * (PI / 64.0 * (k as f64 + 0.5) * (f64::from(j) + 32.5)).cos()
             })
         })
         .collect()
@@ -377,13 +377,13 @@ mod tests {
         let mut a = [0.0f64; 16];
         let mut b = [0.0f64; 16];
         let mut j = 0;
-        for ak in a.iter_mut() {
+        for ak in &mut a {
             for i in 0..16 {
                 *ak += (xin[2 * i] + xin[2 * i + 1]) * cm[j];
                 j += 1;
             }
         }
-        for bk in b.iter_mut() {
+        for bk in &mut b {
             for i in 0..16 {
                 let v = if i > 0 {
                     xin[2 * i] + xin[2 * i - 1]
@@ -407,8 +407,8 @@ mod tests {
             let mut acc = 0.0f64;
             let mut acc2 = 0.0f64;
             for jj in (0..512).step_by(64) {
-                acc += coeff[i + jj] as f64 * (x[i + jj] - x[jj + k]);
-                acc2 += coeff[32 + i + jj] as f64 * (-x[i + jj] - x[jj + k]);
+                acc += f64::from(coeff[i + jj]) * (x[i + jj] - x[jj + k]);
+                acc2 += f64::from(coeff[32 + i + jj]) * (-x[i + jj] - x[jj + k]);
             }
             z[i] += acc;
             z[32 + i] += acc2;
@@ -551,9 +551,9 @@ mod tests {
             .enumerate()
             .map(|(n, &v)| {
                 if (n / 64) % 2 == 1 {
-                    -(v as f64)
+                    -f64::from(v)
                 } else {
-                    v as f64
+                    f64::from(v)
                 }
             })
             .collect()
@@ -679,7 +679,7 @@ mod tests {
             let (mut q32, mut q64) = (Qmf::new(), Qmf64::new());
             let (mut y32, mut y64) = (Vec::new(), Vec::new());
             for m in 0..80 {
-                let v = (m as f64 * 0.3).sin() * 1000.0;
+                let v = (f64::from(m) * 0.3).sin() * 1000.0;
                 let mut x32 = [0.0; 32];
                 x32[k] = v;
                 let mut x64 = [0.0; 64];

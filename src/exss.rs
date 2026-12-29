@@ -138,7 +138,7 @@ pub(crate) fn parse(buf: &[u8]) -> Result<ExssFrame, Error> {
         let npres = r.bits(3)? as usize + 1;
         nassets = r.bits(3)? as usize + 1;
         let mut active_ss = vec![0u32; npres];
-        for m in active_ss.iter_mut() {
+        for m in &mut active_ss {
             *m = r.bits(index + 1)?;
         }
         for m in &active_ss {
