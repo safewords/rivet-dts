@@ -209,6 +209,20 @@ Where the text is ambiguous the choice made is documented in the code:
 - The asset descriptor's last two flags are read only when its size leaves
   room for them (older streams end before them).
 
+## Committing
+
+Formatting, clippy (with its pedantic lints) and the tests are checked before
+a commit, so that what is pushed has passed them. Turn the hook on once in
+each clone:
+
+```sh
+git config core.hooksPath .githooks
+```
+
+It runs the commands in [`.githooks/checks`](.githooks/checks) when a commit
+stages something they could judge, and refuses the commit at the first that
+fails.
+
 ## Provenance and licensing
 
 Written from ETSI TS 102 114 V1.6.1 (2019-08), *DTS Coherent Acoustics;
